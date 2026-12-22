@@ -20,7 +20,7 @@ import { triggerHaptic } from '@/lib/haptics';
 export default function HabitsPage() {
   const router = useRouter();
   const { habits, loaded: habitsLoaded, updateHabit, deleteHabit, toggleCompletion } = useHabits();
-  const { challenges, loaded: challengesLoaded, checkinDay, deleteChallenge } = useChallenges();
+  const { challenges, loaded: challengesLoaded, checkinDay, deleteChallenge, updateChallenge } = useChallenges();
 
   const [activeTab, setActiveTab] = useState<'habits' | 'challenges'>('habits');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -30,6 +30,10 @@ export default function HabitsPage() {
   const confettiTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'challenges') {
+      queueMicrotask(() => setActiveTab('challenges'));
+    }
     return () => {
       if (confettiTimerRef.current) clearTimeout(confettiTimerRef.current);
     };
@@ -317,6 +321,7 @@ export default function HabitsPage() {
                     challenge={challenge}
                     onCheckinDay={handleChallengeCheckin}
                     onDelete={deleteChallenge}
+                    onUpdateStartDate={(id, startDate) => updateChallenge(id, { startDate })}
                   />
                 ))}
               </AnimatePresence>

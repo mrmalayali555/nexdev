@@ -18,17 +18,18 @@ export default function NewChallengePage() {
     description: string;
     category: HabitCategory;
     durationDays: number;
+    startDate: string;
     color: string;
     emoji: string;
   }) => {
     triggerHaptic('success');
     addChallenge(data);
-    router.push('/habits');
+    router.push('/habits?tab=challenges');
   };
 
   const handleCancel = () => {
     triggerHaptic('light');
-    router.push('/habits');
+    router.push('/habits?tab=challenges');
   };
 
   return (

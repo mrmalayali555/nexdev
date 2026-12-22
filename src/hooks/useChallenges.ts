@@ -10,21 +10,28 @@ export function useChallenges() {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    // 1. Initial local load
-    const stored = getChallenges();
-    setChallenges(stored);
-    setLoaded(true);
+    let isMounted = true;
+    queueMicrotask(() => {
+      if (!isMounted) return;
+      // 1. Initial local load
+      const stored = getChallenges();
+      setChallenges(stored);
+      setLoaded(true);
+    });
 
     // 2. Hydrate from live Supabase Postgres
     hydrateFromCloud().then((cloudData) => {
-      if (cloudData && Array.isArray(cloudData.challenges)) {
+      if (isMounted && cloudData && Array.isArray(cloudData.challenges)) {
         setChallenges(cloudData.challenges);
       }
     });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const persist = useCallback((updated: Challenge[]) => {
-    setChallenges(updated);
     saveChallenges(updated);
   }, []);
 
@@ -34,57 +41,74 @@ export function useChallenges() {
       description: string;
       category: HabitCategory;
       durationDays: number;
+      startDate?: string;
       color: string;
       emoji: string;
       targetHabitId?: string;
     }) => {
       const now = new Date().toISOString();
+      const resolvedStartDate = data.startDate || getToday();
       const newChallenge: Challenge = {
         ...data,
         id: generateId(),
-        startDate: getToday(),
+        startDate: resolvedStartDate,
         currentDay: 1,
         checkins: {},
         status: 'active',
         createdAt: now,
       };
-      persist([...challenges, newChallenge]);
+      setChallenges((prev) => {
+        const next = [...prev, newChallenge];
+        persist(next);
+        return next;
+      });
     },
-    [challenges, persist]
+    [persist]
   );
 
   const checkinDay = useCallback(
     (challengeId: string, dayNumber: number) => {
-      const updated = challenges.map((c) => {
-        if (c.id !== challengeId) return c;
-        const key = `day-${dayNumber}`;
-        const newCheckins = { ...c.checkins, [key]: !c.checkins[key] };
-        const completedDays = Object.values(newCheckins).filter(Boolean).length;
-        const isDone = completedDays >= c.durationDays;
-        return {
-          ...c,
-          checkins: newCheckins,
-          currentDay: Math.min(dayNumber + 1, c.durationDays),
-          status: isDone ? ('completed' as const) : c.status,
-        };
+      setChallenges((prev) => {
+        const next = prev.map((c) => {
+          if (c.id !== challengeId) return c;
+          const key = `day-${dayNumber}`;
+          const newCheckins = { ...c.checkins, [key]: !c.checkins[key] };
+          const completedDays = Object.values(newCheckins).filter(Boolean).length;
+          const isDone = completedDays >= c.durationDays;
+          return {
+            ...c,
+            checkins: newCheckins,
+            currentDay: Math.min(Math.max(1, dayNumber), c.durationDays),
+            status: isDone ? ('completed' as const) : ('active' as const),
+          };
+        });
+        persist(next);
+        return next;
       });
-      persist(updated);
     },
-    [challenges, persist]
+    [persist]
   );
 
   const deleteChallenge = useCallback(
     (id: string) => {
-      persist(challenges.filter((c) => c.id !== id));
+      setChallenges((prev) => {
+        const next = prev.filter((c) => c.id !== id);
+        persist(next);
+        return next;
+      });
     },
-    [challenges, persist]
+    [persist]
   );
 
   const updateChallenge = useCallback(
     (id: string, partial: Partial<Challenge>) => {
-      persist(challenges.map((c) => (c.id === id ? { ...c, ...partial } : c)));
+      setChallenges((prev) => {
+        const next = prev.map((c) => (c.id === id ? { ...c, ...partial } : c));
+        persist(next);
+        return next;
+      });
     },
-    [challenges, persist]
+    [persist]
   );
 
   return {
