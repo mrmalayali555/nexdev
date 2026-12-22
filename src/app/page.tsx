@@ -94,9 +94,15 @@ export default function HomePage() {
   const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
+    let isMounted = true;
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    setNotes(getHubNotes());
-    return () => clearInterval(timer);
+    queueMicrotask(() => {
+      if (isMounted) setNotes(getHubNotes());
+    });
+    return () => {
+      isMounted = false;
+      clearInterval(timer);
+    };
   }, []);
 
   const isLoaded = academicLoaded && careerLoaded;
@@ -164,19 +170,40 @@ export default function HomePage() {
   };
   const greetingText = getGreeting(currentTime.getHours());
 
+  // Parse exam start and end timestamps (defaults: 09:30 start, 12:00/17:00 end in IST)
+  const getExamWindow = useCallback((targetDateStr: string, timeStr?: string) => {
+    let startTime = '09:30:00';
+    let endTime = '17:00:00';
+    if (timeStr && timeStr.includes(':')) {
+      const matches = [...timeStr.matchAll(/(\d{1,2}):(\d{2})/g)];
+      if (matches[0]) {
+        startTime = `${matches[0][1].padStart(2, '0')}:${matches[0][2]}:00`;
+      }
+      if (matches[1]) {
+        endTime = `${matches[1][1].padStart(2, '0')}:${matches[1][2]}:00`;
+      }
+    }
+    const startAt = new Date(`${targetDateStr}T${startTime}+05:30`);
+    const endAt = new Date(`${targetDateStr}T${endTime}+05:30`);
+    return { startAt, endAt };
+  }, []);
+
   // Helper to compute live countdown for any exam date & time
   const getExamCountdown = useCallback(
     (targetDateStr: string, timeStr?: string) => {
-      let targetTime = '09:30:00';
-      if (timeStr && timeStr.includes(':')) {
-        const match = timeStr.match(/(\d{1,2}):(\d{2})/);
-        if (match) targetTime = `${match[1].padStart(2, '0')}:${match[2]}:00`;
-      }
-      const examDateTime = new Date(`${targetDateStr}T${targetTime}+05:30`);
-      const diffMs = examDateTime.getTime() - currentTime.getTime();
+      const { startAt, endAt } = getExamWindow(targetDateStr, timeStr);
+      const nowMs = currentTime.getTime();
+      const diffMs = startAt.getTime() - nowMs;
 
       if (diffMs <= 0) {
-        return { days: '00', hours: '00', minutes: '00', isPast: true };
+        const isOngoing = nowMs < endAt.getTime();
+        return {
+          days: '00',
+          hours: '00',
+          minutes: '00',
+          isOngoing,
+          isPast: !isOngoing,
+        };
       }
       const d = Math.floor(diffMs / (1000 * 60 * 60 * 24));
       const h = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -185,28 +212,24 @@ export default function HomePage() {
         days: String(d).padStart(2, '0'),
         hours: String(h).padStart(2, '0'),
         minutes: String(m).padStart(2, '0'),
+        isOngoing: false,
         isPast: false,
       };
     },
-    [currentTime]
+    [currentTime, getExamWindow]
   );
 
-  // Next 3 Upcoming Exams (filtering out completed past exams such as Nov 23)
+  // Next 3 Upcoming Exams (dynamically excludes finished exams using currentTime)
   const upcoming3Exams = useMemo(() => {
-    const todayStr = '2026-11-23';
-    const sorted = [...academicProfile.exams]
+    const nowMs = currentTime.getTime();
+    return [...academicProfile.exams]
       .filter((exam) => {
-        // Exclude practical exam 1 or any exam on or before Nov 23 since user confirmed it is completed
-        if (exam.id === 'exam-prac-1' || exam.date <= todayStr) {
-          return false;
-        }
-        return true;
+        const { endAt } = getExamWindow(exam.date, exam.time);
+        return endAt.getTime() > nowMs;
       })
-      .sort((a, b) => a.date.localeCompare(b.date));
-
-    // Fallback: return top 3 upcoming
-    return sorted.length >= 3 ? sorted.slice(0, 3) : sorted.length > 0 ? sorted : academicProfile.exams.slice(1, 4);
-  }, [academicProfile.exams]);
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, 3);
+  }, [academicProfile.exams, currentTime, getExamWindow]);
 
   // Real Career Streak Stats
   const streakStats = getJourneyStats();
@@ -706,8 +729,9 @@ export default function HomePage() {
           </div>
 
           {/* =====================================================================
-              SECTION 6: UPCOMING EXAMS HUB (Next 3 Targets in 1 Row as 3 Columns)
+              SECTION 6: UPCOMING EXAMS HUB (Only active/upcoming exams; hidden if all are over)
              ===================================================================== */}
+          {upcoming3Exams.length > 0 && (
           <div className="rounded-2xl sm:rounded-3xl bg-[#14182A] border border-rose-500/30 p-5 shadow-xl relative overflow-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-slate-800 gap-2">
               <div className="flex items-center gap-2.5">
@@ -718,7 +742,7 @@ export default function HomePage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-base font-bold text-white tracking-tight">Upcoming Exam Targets</h2>
                     <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-300 border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 rounded-full">
-                      Next 3 Exams
+                      {upcoming3Exams.length === 1 ? 'Next Exam' : `Next ${upcoming3Exams.length} Exams`}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400">
@@ -732,13 +756,25 @@ export default function HomePage() {
                 onClick={() => triggerHaptic('light')}
                 className="text-xs font-semibold text-rose-400 hover:text-rose-300 flex items-center gap-1 transition-colors self-start sm:self-auto px-1 py-0.5"
               >
-                <span>View All 8 Exams</span>
+                <span>
+                  {academicProfile.exams.length > 0
+                    ? `View All ${academicProfile.exams.length} Exams`
+                    : 'View All Exams'}
+                </span>
                 <ArrowRight size={13} />
               </Link>
             </div>
 
-            {/* 3 Columns in One Row */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-3.5 pt-3 sm:pt-4">
+            {/* Responsive columns matching remaining upcoming exam count (1, 2, or 3) */}
+            <div
+              className={`grid gap-2 sm:gap-3.5 pt-3 sm:pt-4 ${
+                upcoming3Exams.length === 1
+                  ? 'grid-cols-1'
+                  : upcoming3Exams.length === 2
+                  ? 'grid-cols-2'
+                  : 'grid-cols-3'
+              }`}
+            >
               {upcoming3Exams.map((exam, i) => {
                 const cd = getExamCountdown(exam.date, exam.time);
                 return (
@@ -764,7 +800,10 @@ export default function HomePage() {
                           {exam.type}
                         </span>
                         <span className="text-[9px] sm:text-[11px] font-mono font-semibold text-slate-300 shrink-0">
-                          {new Date(exam.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                          {new Date(`${exam.date}T00:00:00`).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                          })}
                         </span>
                       </div>
 
@@ -777,25 +816,34 @@ export default function HomePage() {
                     </div>
 
                     {/* Individual Countdown Boxes */}
-                    <div className="grid grid-cols-3 gap-1 sm:gap-1.5 text-center font-mono pt-1.5 sm:pt-2 border-t border-slate-800/80">
-                      <div className="p-1 sm:p-1.5 rounded-md sm:rounded-lg bg-[#080B16] border border-slate-800">
-                        <span className="text-xs sm:text-sm font-black text-rose-300 block">{cd.days}</span>
-                        <span className="text-[7px] sm:text-[8px] uppercase font-sans text-slate-400 font-semibold">Days</span>
+                    {cd.isOngoing ? (
+                      <div className="pt-1.5 sm:pt-2 border-t border-slate-800/80">
+                        <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-center text-xs font-bold text-rose-300 animate-pulse">
+                          Exam In Progress Today
+                        </div>
                       </div>
-                      <div className="p-1 sm:p-1.5 rounded-md sm:rounded-lg bg-[#080B16] border border-slate-800">
-                        <span className="text-xs sm:text-sm font-black text-rose-300 block">{cd.hours}</span>
-                        <span className="text-[7px] sm:text-[8px] uppercase font-sans text-slate-400 font-semibold">Hrs</span>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-1 sm:gap-1.5 text-center font-mono pt-1.5 sm:pt-2 border-t border-slate-800/80">
+                        <div className="p-1 sm:p-1.5 rounded-md sm:rounded-lg bg-[#080B16] border border-slate-800">
+                          <span className="text-xs sm:text-sm font-black text-rose-300 block">{cd.days}</span>
+                          <span className="text-[7px] sm:text-[8px] uppercase font-sans text-slate-400 font-semibold">Days</span>
+                        </div>
+                        <div className="p-1 sm:p-1.5 rounded-md sm:rounded-lg bg-[#080B16] border border-slate-800">
+                          <span className="text-xs sm:text-sm font-black text-rose-300 block">{cd.hours}</span>
+                          <span className="text-[7px] sm:text-[8px] uppercase font-sans text-slate-400 font-semibold">Hrs</span>
+                        </div>
+                        <div className="p-1 sm:p-1.5 rounded-md sm:rounded-lg bg-[#080B16] border border-slate-800">
+                          <span className="text-xs sm:text-sm font-black text-rose-300 block">{cd.minutes}</span>
+                          <span className="text-[7px] sm:text-[8px] uppercase font-sans text-slate-400 font-semibold">Mins</span>
+                        </div>
                       </div>
-                      <div className="p-1 sm:p-1.5 rounded-md sm:rounded-lg bg-[#080B16] border border-slate-800">
-                        <span className="text-xs sm:text-sm font-black text-rose-300 block">{cd.minutes}</span>
-                        <span className="text-[7px] sm:text-[8px] uppercase font-sans text-slate-400 font-semibold">Mins</span>
-                      </div>
-                    </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
+          )}
 
           {/* =====================================================================
               TWO-COLUMN RESPONSIVE LAYOUT
@@ -871,7 +919,7 @@ export default function HomePage() {
                         onClick={() => {
                           triggerHaptic('light');
                           setScheduleTab(scheduleTab === 'week' ? 'auto' : 'week');
-                          setSelectedDay(activeScheduleDay as any);
+                          setSelectedDay(activeScheduleDay);
                         }}
                         className={`px-2.5 py-1 rounded-lg transition-colors ${
                           scheduleTab === 'week'
@@ -1608,7 +1656,7 @@ export default function HomePage() {
                   </label>
                   <select
                     value={noteCategory}
-                    onChange={(e) => setNoteCategory(e.target.value as any)}
+                    onChange={(e) => setNoteCategory(e.target.value as 'academic' | 'career' | 'general')}
                     className="w-full bg-[#0d1122] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"
                   >
                     <option value="academic">Academic</option>
