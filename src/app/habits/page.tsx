@@ -11,18 +11,30 @@ import ChallengeCard from '@/components/challenges/ChallengeCard';
 import Button from '@/components/ui/Button';
 import GlassCard from '@/components/ui/GlassCard';
 import Confetti from '@/components/ui/Confetti';
-import { Habit, HabitCategory, HABIT_CATEGORIES } from '@/lib/types';
+import { Habit, HabitCategory, HABIT_CATEGORIES, ChallengeTier } from '@/lib/types';
 import { getToday } from '@/lib/utils';
-import { Plus, Sparkles, Calendar, Zap, Filter, Flame, Trophy } from 'lucide-react';
+import { computeChallengeMetrics } from '@/lib/challengeEngine';
+import { Plus, Sparkles, Calendar, Zap, Filter, Flame, Trophy, ChevronDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { triggerHaptic } from '@/lib/haptics';
 
 export default function HabitsPage() {
   const router = useRouter();
   const { habits, loaded: habitsLoaded, updateHabit, deleteHabit, toggleCompletion } = useHabits();
-  const { challenges, loaded: challengesLoaded, checkinDay, deleteChallenge, updateChallenge } = useChallenges();
+  const {
+    challenges,
+    loaded: challengesLoaded,
+    logChallengeDay,
+    clearChallengeDay,
+    enableStrictMode,
+    dismissNotice,
+    deleteChallenge,
+    updateChallenge,
+  } = useChallenges();
 
   const [activeTab, setActiveTab] = useState<'habits' | 'challenges'>('habits');
+  const [challengeFilter, setChallengeFilter] = useState<'all' | 'active' | 'completed'>('all');
+  const [showCompletedVault, setShowCompletedVault] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedFrequency, setSelectedFrequency] = useState<'all' | 'daily' | 'weekly'>('all');
   const [selectedHeatmapHabitId, setSelectedHeatmapHabitId] = useState<string | null>(null);
@@ -60,12 +72,27 @@ export default function HabitsPage() {
     }
   };
 
-  const handleChallengeCheckin = (challengeId: string, dayNumber: number) => {
-    checkinDay(challengeId, dayNumber);
-    setConfettiTrigger(true);
-    if (confettiTimerRef.current) clearTimeout(confettiTimerRef.current);
-    confettiTimerRef.current = setTimeout(() => setConfettiTrigger(false), 2000);
+  const handleChallengeLogDay = (
+    challengeId: string,
+    dayNumber: number,
+    tier: ChallengeTier,
+    percent: number
+  ) => {
+    logChallengeDay(challengeId, dayNumber, tier, percent);
+    if (tier === 'A' || tier === '2X' || percent >= 80) {
+      setConfettiTrigger(true);
+      if (confettiTimerRef.current) clearTimeout(confettiTimerRef.current);
+      confettiTimerRef.current = setTimeout(() => setConfettiTrigger(false), 2000);
+    }
   };
+
+  const todayStr = getToday();
+  const activeChallenges = challenges.filter(
+    (c) => !computeChallengeMetrics(c, todayStr).isCompleted
+  );
+  const completedChallenges = challenges.filter(
+    (c) => computeChallengeMetrics(c, todayStr).isCompleted
+  );
 
   const filteredHabits = habits.filter((habit) => {
     const matchCategory = selectedCategory === 'All' || habit.category === selectedCategory;
@@ -313,18 +340,106 @@ export default function HabitsPage() {
               </div>
             </GlassCard>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-              <AnimatePresence mode="popLayout">
-                {challenges.map((challenge) => (
-                  <ChallengeCard
-                    key={challenge.id}
-                    challenge={challenge}
-                    onCheckinDay={handleChallengeCheckin}
-                    onDelete={deleteChallenge}
-                    onUpdateStartDate={(id, startDate) => updateChallenge(id, { startDate })}
-                  />
-                ))}
-              </AnimatePresence>
+            <div className="space-y-6">
+              {/* Filter Pills: All / Active / Completed */}
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-1 bg-white/[0.04] p-1 rounded-xl border border-white/10">
+                  {(
+                    [
+                      { id: 'all', label: `All (${challenges.length})` },
+                      { id: 'active', label: `Active (${activeChallenges.length})` },
+                      { id: 'completed', label: `Completed (${completedChallenges.length})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setChallengeFilter(f.id)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                        challengeFilter === f.id
+                          ? 'bg-purple-500/30 text-purple-200 shadow-sm'
+                          : 'text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Active Challenges */}
+              {(challengeFilter === 'all' || challengeFilter === 'active') && (
+                <div className="space-y-3">
+                  {activeChallenges.length === 0 ? (
+                    <GlassCard>
+                      <div className="text-center py-8 px-4 text-xs text-gray-400">
+                        All current challenges are completed! Launch a new sprint whenever ready.
+                      </div>
+                    </GlassCard>
+                  ) : (
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
+                      <AnimatePresence mode="popLayout">
+                        {activeChallenges.map((challenge) => (
+                          <ChallengeCard
+                            key={challenge.id}
+                            challenge={challenge}
+                            onLogDay={handleChallengeLogDay}
+                            onClearDay={clearChallengeDay}
+                            onDelete={deleteChallenge}
+                            onUpdateStartDate={(id, startDate) => updateChallenge(id, { startDate })}
+                            onEnableStrictMode={enableStrictMode}
+                            onDismissNotice={dismissNotice}
+                          />
+                        ))}
+                      </AnimatePresence>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Completed Challenges Trophy Vault */}
+              {completedChallenges.length > 0 &&
+                (challengeFilter === 'all' || challengeFilter === 'completed') && (
+                  <div className="space-y-3 pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setShowCompletedVault((v) => !v)}
+                      className="w-full flex items-center justify-between px-4 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-left hover:bg-emerald-500/15 transition-colors"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Trophy size={16} className="text-emerald-400" />
+                        <span className="text-xs sm:text-sm font-bold text-emerald-200">
+                          Completed Challenges Trophy Vault ({completedChallenges.length})
+                        </span>
+                      </div>
+                      <ChevronDown
+                        size={16}
+                        className={`text-emerald-300 transition-transform ${
+                          showCompletedVault || challengeFilter === 'completed' ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {(showCompletedVault || challengeFilter === 'completed') && (
+                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
+                        <AnimatePresence mode="popLayout">
+                          {completedChallenges.map((challenge) => (
+                            <ChallengeCard
+                              key={challenge.id}
+                              challenge={challenge}
+                              onLogDay={handleChallengeLogDay}
+                              onClearDay={clearChallengeDay}
+                              onDelete={deleteChallenge}
+                              onUpdateStartDate={(id, startDate) => updateChallenge(id, { startDate })}
+                              onEnableStrictMode={enableStrictMode}
+                              onDismissNotice={dismissNotice}
+                            />
+                          ))}
+                        </AnimatePresence>
+                      </div>
+                    )}
+                  </div>
+                )}
             </div>
           )}
         </div>

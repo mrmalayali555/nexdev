@@ -98,21 +98,25 @@ async function fetchAllFromDb() {
     updatedAt: row.updated_at as string,
   }));
 
-  const challenges: Challenge[] = challengesRows.map((row) => ({
-    id: row.id as string,
-    title: row.title as string,
-    description: (row.description as string) || '',
-    category: row.category as Challenge['category'],
-    durationDays: row.duration_days as number,
-    currentDay: row.current_day as number,
-    status: row.status as Challenge['status'],
-    color: row.color as string,
-    emoji: row.emoji as string,
-    targetHabitId: row.target_habit_id as string | undefined,
-    startDate: row.start_date as string,
-    checkins: parseJsonColumn<Record<string, boolean>>(row.checkins, {}),
-    createdAt: row.created_at as string,
-  }));
+  const challenges: Challenge[] = challengesRows.map((row) => {
+    const meta = parseJsonColumn<Partial<Challenge>>(row.metadata, {});
+    return {
+      ...meta,
+      id: row.id as string,
+      title: row.title as string,
+      description: (row.description as string) || '',
+      category: row.category as Challenge['category'],
+      durationDays: row.duration_days as number,
+      currentDay: row.current_day as number,
+      status: row.status as Challenge['status'],
+      color: row.color as string,
+      emoji: row.emoji as string,
+      targetHabitId: row.target_habit_id as string | undefined,
+      startDate: row.start_date as string,
+      checkins: parseJsonColumn<Record<string, boolean>>(row.checkins, {}),
+      createdAt: row.created_at as string,
+    };
+  });
 
   const news: TechNewsStory[] = newsRows.map((row) => ({
     id: row.id as string,
@@ -460,16 +464,16 @@ export async function POST(req: Request) {
         confirmWipe,
         `
           INSERT INTO nexdev_challenges (
-            id, title, description, category, duration_days, current_day, status, color, emoji, target_habit_id, start_date, checkins, created_at
+            id, title, description, category, duration_days, current_day, status, color, emoji, target_habit_id, start_date, checkins, metadata, created_at
           )
           SELECT
             u.id, u.title, u.description, u.category, u.duration_days, u.current_day,
-            u.status, u.color, u.emoji, u.target_habit_id, u.start_date, u.checkins, u.created_at
+            u.status, u.color, u.emoji, u.target_habit_id, u.start_date, u.checkins, u.metadata, u.created_at
           FROM unnest(
             $1::text[], $2::text[], $3::text[], $4::text[], $5::int[], $6::int[],
-            $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::jsonb[], $13::text[]
+            $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::jsonb[], $13::jsonb[], $14::text[]
           ) AS u(
-            id, title, description, category, duration_days, current_day, status, color, emoji, target_habit_id, start_date, checkins, created_at
+            id, title, description, category, duration_days, current_day, status, color, emoji, target_habit_id, start_date, checkins, metadata, created_at
           )
           ON CONFLICT (id) DO UPDATE SET
             title = EXCLUDED.title,
@@ -482,7 +486,8 @@ export async function POST(req: Request) {
             emoji = EXCLUDED.emoji,
             target_habit_id = EXCLUDED.target_habit_id,
             start_date = EXCLUDED.start_date,
-            checkins = EXCLUDED.checkins;
+            checkins = EXCLUDED.checkins,
+            metadata = EXCLUDED.metadata;
         `,
         (unique) => [
           unique.map((c) => c.id),
@@ -497,6 +502,24 @@ export async function POST(req: Request) {
           unique.map((c) => c.targetHabitId || null),
           unique.map((c) => c.startDate),
           unique.map((c) => JSON.stringify(c.checkins ?? {})),
+          unique.map((c) =>
+            JSON.stringify({
+              baseDurationDays: c.baseDurationDays,
+              dailyTarget: c.dailyTarget,
+              dailyUnit: c.dailyUnit,
+              dayLogs: c.dayLogs,
+              strictMode: c.strictMode,
+              strictArmedDate: c.strictArmedDate,
+              lastStrictCheckedDate: c.lastStrictCheckedDate,
+              excusesMax: c.excusesMax,
+              excusesUsed: c.excusesUsed,
+              debtDays: c.debtDays,
+              penaltyDays: c.penaltyDays,
+              resetCount: c.resetCount,
+              excusedDates: c.excusedDates,
+              lastPenaltyNotice: c.lastPenaltyNotice,
+            })
+          ),
           unique.map((c) => c.createdAt),
         ]
       );

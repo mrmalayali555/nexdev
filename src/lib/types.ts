@@ -32,12 +32,21 @@ export const HABIT_CATEGORIES: { name: HabitCategory; color: string; emoji: stri
   { name: 'Other', color: '#64748b', emoji: '✨' },
 ];
 
+export type ChallengeTier = 'A' | 'B' | 'C' | 'D' | '2X';
+
+export interface ChallengeDayLog {
+  tier: ChallengeTier;
+  percent: number; // 1–200 (A=100, B=50, C=25, D=10, 2X=200)
+  loggedAt?: string;
+}
+
 export interface Challenge {
   id: string;
   title: string;
   description: string;
   category: HabitCategory;
   durationDays: number;
+  baseDurationDays?: number;
   currentDay: number;
   status: 'active' | 'completed' | 'abandoned';
   color: string;
@@ -46,6 +55,21 @@ export interface Challenge {
   startDate: string;
   checkins: Record<string, boolean>;
   createdAt: string;
+  // Energy tier & Test Tube progress
+  dailyTarget?: number;
+  dailyUnit?: string;
+  dayLogs?: Record<string, ChallengeDayLog>;
+  // Strict Streak + Excuse Shields + 2x Debt + Penalty Reset
+  strictMode?: boolean;
+  strictArmedDate?: string;
+  lastStrictCheckedDate?: string;
+  excusesMax?: number;
+  excusesUsed?: number;
+  debtDays?: number;
+  penaltyDays?: number;
+  resetCount?: number;
+  excusedDates?: string[];
+  lastPenaltyNotice?: string;
 }
 
 export interface Milestone {

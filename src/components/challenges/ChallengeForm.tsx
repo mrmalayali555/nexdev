@@ -4,7 +4,8 @@ import { useState, useMemo } from 'react';
 import Button from '@/components/ui/Button';
 import { HabitCategory, HABIT_CATEGORIES } from '@/lib/types';
 import { formatDate, getToday } from '@/lib/utils';
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, Shield, Target } from 'lucide-react';
+import { calculateTargetUnits } from '@/lib/challengeEngine';
 
 interface ChallengeFormProps {
   onSubmit: (data: {
@@ -15,6 +16,8 @@ interface ChallengeFormProps {
     startDate: string;
     color: string;
     emoji: string;
+    dailyTarget?: number;
+    dailyUnit?: string;
   }) => void;
   onCancel: () => void;
 }
@@ -45,6 +48,8 @@ export default function ChallengeForm({ onSubmit, onCancel }: ChallengeFormProps
   const [startDate, setStartDate] = useState(() => getToday());
   const [emoji, setEmoji] = useState('⚡');
   const [color, setColor] = useState('#8b5cf6');
+  const [dailyTargetStr, setDailyTargetStr] = useState('');
+  const [dailyUnit, setDailyUnit] = useState('');
 
   const resolvedDuration = useMemo(() => {
     if (!customDays.trim()) return durationDays;
@@ -68,6 +73,11 @@ export default function ChallengeForm({ onSubmit, onCancel }: ChallengeFormProps
     setStartDate(formatDate(d));
   };
 
+  const parsedTarget = useMemo(() => {
+    const n = parseInt(dailyTargetStr, 10);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  }, [dailyTargetStr]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !startDate) return;
@@ -80,6 +90,8 @@ export default function ChallengeForm({ onSubmit, onCancel }: ChallengeFormProps
       startDate,
       color,
       emoji,
+      dailyTarget: parsedTarget,
+      dailyUnit: dailyUnit.trim() || undefined,
     });
   };
 
@@ -210,6 +222,64 @@ export default function ChallengeForm({ onSubmit, onCancel }: ChallengeFormProps
                 );
               })}
             </div>
+          </div>
+        </div>
+
+        {/* Daily Target & Energy Tier Preview */}
+        <div className="space-y-2.5 p-3.5 rounded-2xl bg-black/25 border border-white/10">
+          <label className="text-xs font-semibold text-gray-300 flex items-center gap-1.5">
+            <Target size={14} className="text-emerald-400" />
+            <span>Daily Target for A / B / C / D Test Tube (Optional)</span>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              id="challenge-daily-target"
+              type="number"
+              min={1}
+              max={100000}
+              value={dailyTargetStr}
+              onChange={(e) => setDailyTargetStr(e.target.value)}
+              placeholder="Target (e.g. 10)"
+              className="px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-white placeholder:text-gray-600 text-xs focus:outline-none focus:border-purple-500/50"
+            />
+            <input
+              id="challenge-daily-unit"
+              type="text"
+              maxLength={32}
+              value={dailyUnit}
+              onChange={(e) => setDailyUnit(e.target.value)}
+              placeholder="Unit (e.g. pushups, mins)"
+              className="px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-white placeholder:text-gray-600 text-xs focus:outline-none focus:border-purple-500/50"
+            />
+          </div>
+          <div className="grid grid-cols-4 gap-1.5 text-center pt-1">
+            {[
+              { tier: 'A', pct: 100, color: 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30' },
+              { tier: 'B', pct: 50, color: 'text-blue-300 bg-blue-500/15 border-blue-500/30' },
+              { tier: 'C', pct: 25, color: 'text-amber-300 bg-amber-500/15 border-amber-500/30' },
+              { tier: 'D', pct: 10, color: 'text-purple-300 bg-purple-500/15 border-purple-500/30' },
+            ].map((t) => {
+              const count = calculateTargetUnits(parsedTarget, t.pct);
+              return (
+                <div key={t.tier} className={`px-2 py-1.5 rounded-xl border text-[10px] font-bold ${t.color}`}>
+                  <div>{t.tier} · {t.pct}%</div>
+                  {count !== null && (
+                    <div className="text-[9px] text-white/80 font-medium truncate">
+                      {count} {dailyUnit.trim() || 'units'}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Strict Streak Info Banner */}
+        <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-[11px] text-amber-100/90">
+          <Shield size={16} className="text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-bold text-amber-300">Strict Streak + 2 Excuse Shields Active:</span>{' '}
+            Missing a day uses 1 of 2 shields &amp; requires <strong>2× (200%)</strong> next day. Missing after 0 shields restarts from today with <strong>+penalty days</strong>. Even Tier D (10%) protects your streak!
           </div>
         </div>
 

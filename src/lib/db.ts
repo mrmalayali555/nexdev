@@ -151,8 +151,14 @@ export async function initDatabaseTables() {
         target_habit_id TEXT,
         start_date TEXT NOT NULL,
         checkins JSONB NOT NULL DEFAULT '{}'::jsonb,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TEXT NOT NULL
       );
+    `);
+
+    await query(`
+      ALTER TABLE nexdev_challenges
+      ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
     `);
 
     await query(`

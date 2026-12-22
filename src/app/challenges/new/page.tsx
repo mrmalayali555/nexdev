@@ -21,6 +21,8 @@ export default function NewChallengePage() {
     startDate: string;
     color: string;
     emoji: string;
+    dailyTarget?: number;
+    dailyUnit?: string;
   }) => {
     triggerHaptic('success');
     addChallenge(data);

@@ -277,6 +277,74 @@ function validateChallengeItem(item: unknown, prefix: string): string | null {
   if (!isNonEmptyString(item.createdAt, MAX_ID_LENGTH)) {
     return `${prefix}.createdAt must be a non-empty string (max ${MAX_ID_LENGTH} chars)`;
   }
+  if (
+    item.baseDurationDays !== undefined &&
+    !isIntInRange(item.baseDurationDays, 1, 10_000)
+  ) {
+    return `${prefix}.baseDurationDays must be an integer between 1 and 10000`;
+  }
+  if (item.dailyTarget !== undefined && !isFiniteNumber(item.dailyTarget, 0, 1_000_000)) {
+    return `${prefix}.dailyTarget must be a finite non-negative number`;
+  }
+  if (!isOptionalString(item.dailyUnit, MAX_SHORT_TEXT_LENGTH)) {
+    return `${prefix}.dailyUnit must be a string (max ${MAX_SHORT_TEXT_LENGTH} chars)`;
+  }
+  if (item.strictMode !== undefined && typeof item.strictMode !== 'boolean') {
+    return `${prefix}.strictMode must be a boolean`;
+  }
+  if (!isOptionalString(item.strictArmedDate, MAX_SHORT_TEXT_LENGTH)) {
+    return `${prefix}.strictArmedDate must be a string`;
+  }
+  if (!isOptionalString(item.lastStrictCheckedDate, MAX_SHORT_TEXT_LENGTH)) {
+    return `${prefix}.lastStrictCheckedDate must be a string`;
+  }
+  if (item.excusesMax !== undefined && !isIntInRange(item.excusesMax, 0, 100)) {
+    return `${prefix}.excusesMax must be an integer between 0 and 100`;
+  }
+  if (item.excusesUsed !== undefined && !isIntInRange(item.excusesUsed, 0, 100)) {
+    return `${prefix}.excusesUsed must be an integer between 0 and 100`;
+  }
+  if (item.debtDays !== undefined && !isIntInRange(item.debtDays, 0, 1000)) {
+    return `${prefix}.debtDays must be an integer between 0 and 1000`;
+  }
+  if (item.penaltyDays !== undefined && !isIntInRange(item.penaltyDays, 0, 10_000)) {
+    return `${prefix}.penaltyDays must be an integer between 0 and 10000`;
+  }
+  if (item.resetCount !== undefined && !isIntInRange(item.resetCount, 0, 1000)) {
+    return `${prefix}.resetCount must be an integer between 0 and 1000`;
+  }
+  if (
+    item.excusedDates !== undefined &&
+    !isStringArray(item.excusedDates, MAX_SUB_ARRAY_ITEMS, MAX_SHORT_TEXT_LENGTH)
+  ) {
+    return `${prefix}.excusedDates must be an array of bounded strings`;
+  }
+  if (!isOptionalString(item.lastPenaltyNotice, MAX_TITLE_LENGTH)) {
+    return `${prefix}.lastPenaltyNotice must be a string (max ${MAX_TITLE_LENGTH} chars)`;
+  }
+  if (item.dayLogs !== undefined) {
+    if (!isPlainObject(item.dayLogs)) {
+      return `${prefix}.dayLogs must be an object`;
+    }
+    const logEntries = Object.entries(item.dayLogs);
+    if (logEntries.length > MAX_MAP_ENTRIES) {
+      return `${prefix}.dayLogs exceeds max entries`;
+    }
+    for (const [k, v] of logEntries) {
+      if (!isNonEmptyString(k, MAX_ID_LENGTH) || !isPlainObject(v)) {
+        return `${prefix}.dayLogs[${k}] must be an object`;
+      }
+      if (v.tier !== 'A' && v.tier !== 'B' && v.tier !== 'C' && v.tier !== 'D' && v.tier !== '2X') {
+        return `${prefix}.dayLogs[${k}].tier is invalid`;
+      }
+      if (!isFiniteNumber(v.percent, 0, 500)) {
+        return `${prefix}.dayLogs[${k}].percent must be between 0 and 500`;
+      }
+      if (!isOptionalString(v.loggedAt, MAX_ID_LENGTH)) {
+        return `${prefix}.dayLogs[${k}].loggedAt must be a string`;
+      }
+    }
+  }
   return null;
 }
 
@@ -311,6 +379,74 @@ function validateNewsItem(item: unknown, prefix: string): string | null {
   }
   if (!isNonEmptyString(item.createdAt, MAX_ID_LENGTH)) {
     return `${prefix}.createdAt must be a non-empty string (max ${MAX_ID_LENGTH} chars)`;
+  }
+  if (
+    item.baseDurationDays !== undefined &&
+    !isIntInRange(item.baseDurationDays, 1, 10_000)
+  ) {
+    return `${prefix}.baseDurationDays must be an integer between 1 and 10000`;
+  }
+  if (item.dailyTarget !== undefined && !isFiniteNumber(item.dailyTarget, 0, 1_000_000)) {
+    return `${prefix}.dailyTarget must be a finite non-negative number`;
+  }
+  if (!isOptionalString(item.dailyUnit, MAX_SHORT_TEXT_LENGTH)) {
+    return `${prefix}.dailyUnit must be a string (max ${MAX_SHORT_TEXT_LENGTH} chars)`;
+  }
+  if (item.strictMode !== undefined && typeof item.strictMode !== 'boolean') {
+    return `${prefix}.strictMode must be a boolean`;
+  }
+  if (!isOptionalString(item.strictArmedDate, MAX_SHORT_TEXT_LENGTH)) {
+    return `${prefix}.strictArmedDate must be a string`;
+  }
+  if (!isOptionalString(item.lastStrictCheckedDate, MAX_SHORT_TEXT_LENGTH)) {
+    return `${prefix}.lastStrictCheckedDate must be a string`;
+  }
+  if (item.excusesMax !== undefined && !isIntInRange(item.excusesMax, 0, 100)) {
+    return `${prefix}.excusesMax must be an integer between 0 and 100`;
+  }
+  if (item.excusesUsed !== undefined && !isIntInRange(item.excusesUsed, 0, 100)) {
+    return `${prefix}.excusesUsed must be an integer between 0 and 100`;
+  }
+  if (item.debtDays !== undefined && !isIntInRange(item.debtDays, 0, 1000)) {
+    return `${prefix}.debtDays must be an integer between 0 and 1000`;
+  }
+  if (item.penaltyDays !== undefined && !isIntInRange(item.penaltyDays, 0, 10_000)) {
+    return `${prefix}.penaltyDays must be an integer between 0 and 10000`;
+  }
+  if (item.resetCount !== undefined && !isIntInRange(item.resetCount, 0, 1000)) {
+    return `${prefix}.resetCount must be an integer between 0 and 1000`;
+  }
+  if (
+    item.excusedDates !== undefined &&
+    !isStringArray(item.excusedDates, MAX_SUB_ARRAY_ITEMS, MAX_SHORT_TEXT_LENGTH)
+  ) {
+    return `${prefix}.excusedDates must be an array of bounded strings`;
+  }
+  if (!isOptionalString(item.lastPenaltyNotice, MAX_TITLE_LENGTH)) {
+    return `${prefix}.lastPenaltyNotice must be a string (max ${MAX_TITLE_LENGTH} chars)`;
+  }
+  if (item.dayLogs !== undefined) {
+    if (!isPlainObject(item.dayLogs)) {
+      return `${prefix}.dayLogs must be an object`;
+    }
+    const logEntries = Object.entries(item.dayLogs);
+    if (logEntries.length > MAX_MAP_ENTRIES) {
+      return `${prefix}.dayLogs exceeds max entries`;
+    }
+    for (const [k, v] of logEntries) {
+      if (!isNonEmptyString(k, MAX_ID_LENGTH) || !isPlainObject(v)) {
+        return `${prefix}.dayLogs[${k}] must be an object`;
+      }
+      if (v.tier !== 'A' && v.tier !== 'B' && v.tier !== 'C' && v.tier !== 'D' && v.tier !== '2X') {
+        return `${prefix}.dayLogs[${k}].tier is invalid`;
+      }
+      if (!isFiniteNumber(v.percent, 0, 500)) {
+        return `${prefix}.dayLogs[${k}].percent must be between 0 and 500`;
+      }
+      if (!isOptionalString(v.loggedAt, MAX_ID_LENGTH)) {
+        return `${prefix}.dayLogs[${k}].loggedAt must be a string`;
+      }
+    }
   }
   return null;
 }
