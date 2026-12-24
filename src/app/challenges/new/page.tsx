@@ -13,7 +13,7 @@ export default function NewChallengePage() {
   const router = useRouter();
   const { addChallenge } = useChallenges();
 
-  const handleSubmit = (data: {
+  const handleSubmit = async (data: {
     title: string;
     description: string;
     category: HabitCategory;
@@ -25,7 +25,7 @@ export default function NewChallengePage() {
     dailyUnit?: string;
   }) => {
     triggerHaptic('success');
-    addChallenge(data);
+    await addChallenge(data);
     router.push('/habits?tab=challenges');
   };
 

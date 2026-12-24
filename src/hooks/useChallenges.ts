@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Challenge, ChallengeTier, HabitCategory } from '@/lib/types';
 import { getChallenges, saveChallenges, hydrateFromCloud } from '@/lib/storage';
 import { generateId, getToday } from '@/lib/utils';
@@ -23,8 +23,12 @@ function evaluateChallengeList(list: Challenge[]): {
 export function useChallenges() {
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const cloudHydratedRef = useRef(false);
+  const hydrationPromiseRef = useRef<Promise<Challenge[] | null> | null>(null);
+  const challengesRef = useRef<Challenge[]>([]);
 
   const persist = useCallback((updated: Challenge[]) => {
+    challengesRef.current = updated;
     saveChallenges(updated);
   }, []);
 
@@ -34,18 +38,29 @@ export function useChallenges() {
       if (!isMounted) return;
       const stored = getChallenges();
       const { evaluated, anyChanged } = evaluateChallengeList(stored);
+      challengesRef.current = evaluated;
       setChallenges(evaluated);
       if (anyChanged) saveChallenges(evaluated);
       setLoaded(true);
     });
 
-    hydrateFromCloud().then((cloudData) => {
-      if (isMounted && cloudData && Array.isArray(cloudData.challenges)) {
-        const { evaluated, anyChanged } = evaluateChallengeList(cloudData.challenges);
-        setChallenges(evaluated);
-        if (anyChanged) saveChallenges(evaluated);
-      }
-    });
+    const p = hydrateFromCloud()
+      .then((cloudData) => {
+        cloudHydratedRef.current = true;
+        if (cloudData && Array.isArray(cloudData.challenges)) {
+          const { evaluated, anyChanged } = evaluateChallengeList(cloudData.challenges);
+          challengesRef.current = evaluated;
+          if (isMounted) setChallenges(evaluated);
+          if (anyChanged) saveChallenges(evaluated);
+          return evaluated;
+        }
+        return null;
+      })
+      .catch(() => {
+        cloudHydratedRef.current = true;
+        return null;
+      });
+    hydrationPromiseRef.current = p;
 
     return () => {
       isMounted = false;
@@ -53,7 +68,7 @@ export function useChallenges() {
   }, []);
 
   const addChallenge = useCallback(
-    (data: {
+    async (data: {
       title: string;
       description: string;
       category: HabitCategory;
@@ -87,11 +102,18 @@ export function useChallenges() {
         resetCount: 0,
         excusedDates: [],
       };
-      setChallenges((prev) => {
-        const next = [...prev, newChallenge];
-        persist(next);
-        return next;
-      });
+
+      // Ensure cloud hydration finishes before persisting so a fresh browser never overwrites existing challenges
+      let baseList: Challenge[] | null = null;
+      if (!cloudHydratedRef.current && hydrationPromiseRef.current) {
+        baseList = await hydrationPromiseRef.current;
+      }
+
+      const source = baseList && baseList.length > 0 ? baseList : challengesRef.current;
+      const deduped = source.filter((c) => c.id !== newChallenge.id);
+      const next = [...deduped, newChallenge];
+      persist(next);
+      setChallenges(next);
     },
     [persist]
   );
