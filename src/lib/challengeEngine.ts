@@ -107,6 +107,18 @@ export function diffDaysLocal(fromStr: string, toStr: string): number {
   return Math.round((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+/**
+ * Tomorrow's day cell unlocks strictly at 12:01 AM (00:01) local time.
+ * Between 00:00:00 and 00:00:59, still counts as the previous calendar day.
+ */
+export function getUnlockTodayStr(now: Date = new Date()): string {
+  const d = new Date(now);
+  if (d.getHours() === 0 && d.getMinutes() < 1) {
+    d.setDate(d.getDate() - 1);
+  }
+  return formatDate(d);
+}
+
 export function getDayLog(challenge: Challenge, dayNum: number): ChallengeDayLog | null {
   const key = `day-${dayNum}`;
   const isChecked = !!challenge.checkins?.[key];

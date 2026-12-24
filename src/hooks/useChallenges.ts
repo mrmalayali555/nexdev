@@ -4,13 +4,18 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Challenge, ChallengeTier, HabitCategory } from '@/lib/types';
 import { getChallenges, saveChallenges, hydrateFromCloud } from '@/lib/storage';
 import { generateId, getToday } from '@/lib/utils';
-import { addDaysLocal, diffDaysLocal, evaluateStrictChallenge } from '@/lib/challengeEngine';
+import {
+  addDaysLocal,
+  diffDaysLocal,
+  evaluateStrictChallenge,
+  getUnlockTodayStr,
+} from '@/lib/challengeEngine';
 
 function evaluateChallengeList(list: Challenge[]): {
   evaluated: Challenge[];
   anyChanged: boolean;
 } {
-  const todayStr = getToday();
+  const todayStr = getUnlockTodayStr();
   let anyChanged = false;
   const evaluated = list.map((c) => {
     const res = evaluateStrictChallenge(c, todayStr);
@@ -120,7 +125,7 @@ export function useChallenges() {
 
   const logChallengeDay = useCallback(
     (challengeId: string, dayNumber: number, tier: ChallengeTier, percent: number) => {
-      const todayStr = getToday();
+      const todayStr = getUnlockTodayStr();
       setChallenges((prev) => {
         const next = prev.map((c) => {
           if (c.id !== challengeId) return c;
@@ -214,7 +219,7 @@ export function useChallenges() {
 
   const clearChallengeDay = useCallback(
     (challengeId: string, dayNumber: number) => {
-      const todayStr = getToday();
+      const todayStr = getUnlockTodayStr();
       setChallenges((prev) => {
         const next = prev.map((c) => {
           if (c.id !== challengeId) return c;
@@ -258,7 +263,7 @@ export function useChallenges() {
 
   const checkinDay = useCallback(
     (challengeId: string, dayNumber: number) => {
-      const todayStr = getToday();
+      const todayStr = getUnlockTodayStr();
       setChallenges((prev) => {
         const next = prev.map((c) => {
           if (c.id !== challengeId) return c;

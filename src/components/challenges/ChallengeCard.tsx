@@ -3,12 +3,13 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Challenge, ChallengeTier } from '@/lib/types';
-import { formatDate, getToday } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
 import {
   TIER_CONFIG,
   computeChallengeMetrics,
   diffDaysLocal,
   getDayLog,
+  getUnlockTodayStr,
   parseLocalDateStr,
 } from '@/lib/challengeEngine';
 import ChallengeTestTube from './ChallengeTestTube';
@@ -49,8 +50,9 @@ export default function ChallengeCard({
   onEnableStrictMode,
   onDismissNotice,
 }: ChallengeCardProps) {
+  const [todayStr, setTodayStr] = useState(() => getUnlockTodayStr());
   const [editingStart, setEditingStart] = useState(false);
-  const [draftStartDate, setDraftStartDate] = useState(challenge.startDate || getToday());
+  const [draftStartDate, setDraftStartDate] = useState(challenge.startDate || todayStr);
   const [pickerDay, setPickerDay] = useState<number | null>(null);
   const [burstTick, setBurstTick] = useState(0);
   const [showBurst, setShowBurst] = useState(false);
@@ -58,12 +60,16 @@ export default function ChallengeCard({
   const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    const interval = setInterval(() => {
+      const next = getUnlockTodayStr();
+      setTodayStr((prev) => (prev === next ? prev : next));
+    }, 30_000);
     return () => {
+      clearInterval(interval);
       if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
     };
   }, []);
 
-  const todayStr = getToday();
   const todayDayNum = diffDaysLocal(challenge.startDate || todayStr, todayStr) + 1;
   const canLogToday = todayDayNum >= 1 && todayDayNum <= challenge.durationDays;
   const metrics = useMemo(
@@ -466,7 +472,7 @@ export default function ChallengeCard({
                       }
                       title={`Day ${d.dayNum} (${d.fullDateLabel}): ${
                         isFuture
-                          ? `Locked until ${d.fullDateLabel}`
+                          ? `Locked — Unlocks 12:01 AM on ${d.fullDateLabel}`
                           : log
                           ? `Tier ${log.tier} (${log.percent}%)`
                           : isExcused
@@ -540,7 +546,7 @@ export default function ChallengeCard({
       </motion.div>
 
       {/* Energy Tier Picker Modal */}
-      {selectedDayInfo && (
+      {selectedDayInfo && selectedDayInfo.dateStr <= todayStr && (
         <TierPickerModal
           key={`${challenge.id}-${selectedDayInfo.dayNum}`}
           open={true}
