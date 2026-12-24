@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Challenge, ChallengeTier, HabitCategory } from '@/lib/types';
 import { getChallenges, saveChallenges, hydrateFromCloud } from '@/lib/storage';
 import { generateId, getToday } from '@/lib/utils';
-import { evaluateStrictChallenge } from '@/lib/challengeEngine';
+import { addDaysLocal, diffDaysLocal, evaluateStrictChallenge } from '@/lib/challengeEngine';
 
 function evaluateChallengeList(list: Challenge[]): {
   evaluated: Challenge[];
@@ -98,24 +98,78 @@ export function useChallenges() {
 
   const logChallengeDay = useCallback(
     (challengeId: string, dayNumber: number, tier: ChallengeTier, percent: number) => {
+      const todayStr = getToday();
       setChallenges((prev) => {
         const next = prev.map((c) => {
           if (c.id !== challengeId) return c;
+          const startDate = c.startDate || todayStr;
+          const targetDate = addDaysLocal(startDate, dayNumber - 1);
+
+          // Block logging future dates
+          if (targetDate > todayStr) return c;
+
+          const nowIso = new Date().toISOString();
           const key = `day-${dayNumber}`;
-          const newCheckins = { ...c.checkins, [key]: true };
-          const newDayLogs = {
-            ...(c.dayLogs || {}),
-            [key]: {
-              tier,
-              percent,
-              loggedAt: new Date().toISOString(),
-            },
-          };
+          const newCheckins = { ...c.checkins };
+          const newDayLogs = { ...(c.dayLogs || {}) };
+
+          const prevDebt = c.debtDays ?? 0;
+          const is2xCompensation = (tier === '2X' || percent >= 180) && prevDebt > 0;
+
+          let nextDebtDays = prevDebt;
+          if (is2xCompensation) {
+            // Find the earliest unlogged excused day inside the challenge window and recover it
+            const excusedList = [...(c.excusedDates || [])].sort();
+            let recoveredMissedDayNum: number | null = null;
+            for (const excDate of excusedList) {
+              const excDayNum = diffDaysLocal(startDate, excDate) + 1;
+              if (
+                excDayNum >= 1 &&
+                excDayNum <= c.durationDays &&
+                excDayNum !== dayNumber &&
+                !newCheckins[`day-${excDayNum}`]
+              ) {
+                recoveredMissedDayNum = excDayNum;
+                break;
+              }
+            }
+
+            if (recoveredMissedDayNum !== null) {
+              const recKey = `day-${recoveredMissedDayNum}`;
+              const missedShare = Math.min(100, Math.round(percent / 2));
+              const todayShare = Math.max(10, percent - missedShare);
+              newCheckins[recKey] = true;
+              newDayLogs[recKey] = {
+                tier: 'A',
+                percent: missedShare,
+                loggedAt: nowIso,
+              };
+              newCheckins[key] = true;
+              newDayLogs[key] = {
+                tier: '2X',
+                percent: todayShare,
+                loggedAt: nowIso,
+              };
+              nextDebtDays = Math.max(0, prevDebt - 1);
+            } else {
+              newCheckins[key] = true;
+              newDayLogs[key] = {
+                tier,
+                percent: Math.min(100, percent),
+                loggedAt: nowIso,
+              };
+              nextDebtDays = Math.max(0, prevDebt - 1);
+            }
+          } else {
+            newCheckins[key] = true;
+            newDayLogs[key] = {
+              tier: tier === '2X' ? 'A' : tier,
+              percent: Math.min(100, percent),
+              loggedAt: nowIso,
+            };
+          }
 
           const completedDays = Object.values(newCheckins).filter(Boolean).length;
-          const prevDebt = c.debtDays ?? 0;
-          const clearedDebt = (tier === '2X' || percent >= 180) && prevDebt > 0;
-          const nextDebtDays = clearedDebt ? prevDebt - 1 : prevDebt;
           const isDone = completedDays >= c.durationDays && nextDebtDays === 0;
 
           return {
@@ -123,7 +177,8 @@ export function useChallenges() {
             checkins: newCheckins,
             dayLogs: newDayLogs,
             debtDays: nextDebtDays,
-            lastPenaltyNotice: clearedDebt && nextDebtDays === 0 ? undefined : c.lastPenaltyNotice,
+            lastPenaltyNotice:
+              is2xCompensation && nextDebtDays === 0 ? undefined : c.lastPenaltyNotice,
             currentDay: Math.min(Math.max(1, dayNumber), c.durationDays),
             status: isDone ? ('completed' as const) : ('active' as const),
           };
@@ -137,17 +192,37 @@ export function useChallenges() {
 
   const clearChallengeDay = useCallback(
     (challengeId: string, dayNumber: number) => {
+      const todayStr = getToday();
       setChallenges((prev) => {
         const next = prev.map((c) => {
           if (c.id !== challengeId) return c;
+          const startDate = c.startDate || todayStr;
+          const targetDate = addDaysLocal(startDate, dayNumber - 1);
+          if (targetDate > todayStr) return c;
+
           const key = `day-${dayNumber}`;
+          const prevLog = c.dayLogs?.[key];
+          const wasChecked = !!c.checkins?.[key];
           const newCheckins = { ...c.checkins, [key]: false };
           const newDayLogs = { ...(c.dayLogs || {}) };
           delete newDayLogs[key];
+
+          let nextDebtDays = c.debtDays ?? 0;
+          const excusedSet = new Set(c.excusedDates || []);
+          if (wasChecked && (excusedSet.has(targetDate) || prevLog?.tier === '2X')) {
+            // Count unlogged excused days to keep debtDays accurate
+            const unloggedExcusedCount = Array.from(excusedSet).filter((excDate) => {
+              const excDay = diffDaysLocal(startDate, excDate) + 1;
+              return excDay >= 1 && excDay <= c.durationDays && !newCheckins[`day-${excDay}`];
+            }).length;
+            nextDebtDays = Math.max(nextDebtDays, unloggedExcusedCount);
+          }
+
           return {
             ...c,
             checkins: newCheckins,
             dayLogs: newDayLogs,
+            debtDays: nextDebtDays,
             currentDay: Math.min(Math.max(1, dayNumber), c.durationDays),
             status: 'active' as const,
           };
@@ -161,9 +236,12 @@ export function useChallenges() {
 
   const checkinDay = useCallback(
     (challengeId: string, dayNumber: number) => {
+      const todayStr = getToday();
       setChallenges((prev) => {
         const next = prev.map((c) => {
           if (c.id !== challengeId) return c;
+          const targetDate = addDaysLocal(c.startDate || todayStr, dayNumber - 1);
+          if (targetDate > todayStr) return c;
           const key = `day-${dayNumber}`;
           const nextChecked = !c.checkins[key];
           const newCheckins = { ...c.checkins, [key]: nextChecked };
@@ -243,7 +321,17 @@ export function useChallenges() {
   const updateChallenge = useCallback(
     (id: string, partial: Partial<Challenge>) => {
       setChallenges((prev) => {
-        const next = prev.map((c) => (c.id === id ? { ...c, ...partial } : c));
+        const next = prev.map((c) => {
+          if (c.id !== id) return c;
+          const updated: Challenge = { ...c, ...partial };
+          if (partial.startDate && partial.startDate !== c.startDate) {
+            updated.lastStrictCheckedDate = undefined;
+            if (!updated.strictArmedDate || partial.startDate > updated.strictArmedDate) {
+              updated.strictArmedDate = partial.startDate;
+            }
+          }
+          return updated;
+        });
         persist(next);
         return next;
       });

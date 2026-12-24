@@ -153,21 +153,17 @@ export function computeChallengeMetrics(challenge: Challenge, todayStr: string):
   const averageTierPercent = completedDays > 0 ? Math.round(totalEffortPercent / completedDays) : 100;
   const dominantTier = completedDays > 0 ? percentToTier(averageTierPercent) : 'A';
 
-  // Consecutive streak up to today or yesterday
+  // Consecutive streak up to today.
+  // Any unlogged past day (even if excused/shielded and not yet compensated via 2x) breaks the active streak!
   const startDate = challenge.startDate || todayStr;
   const todayIndex = diffDaysLocal(startDate, todayStr) + 1; // 1-based day index for today
-  const excusedSet = new Set(challenge.excusedDates || []);
 
   let currentStreak = 0;
   const maxScan = Math.min(duration, Math.max(0, todayIndex));
   for (let idx = maxScan; idx >= 1; idx--) {
     const log = getDayLog(challenge, idx);
-    const dateOfIdx = addDaysLocal(startDate, idx - 1);
     if (log) {
       currentStreak += 1;
-    } else if (excusedSet.has(dateOfIdx)) {
-      // Excused day bridges streak without breaking it
-      continue;
     } else if (idx === todayIndex) {
       // Today is still in progress
       continue;
@@ -268,8 +264,8 @@ export function evaluateStrictChallenge(
               : '2× (200%) effort';
           lastPenaltyNotice =
             left > 0
-              ? `Shield ${excusesUsed}/${excusesMax} used for ${missedLabel}! ${left} life left — do ${targetHint} today to compensate.`
-              : `Final Shield (2/2) used for ${missedLabel}! 0 lives left — do ${targetHint} today or next miss resets streak.`;
+              ? `Shield ${excusesUsed}/${excusesMax} used for ${missedLabel} (streak paused at 0). ${left} excuse left — do ${targetHint} today to recover ${missedLabel} & restore your streak!`
+              : `Final Shield (2/2) used for ${missedLabel} (0 excuses left!). Do ${targetHint} today to recover ${missedLabel}, or next miss resets everything!`;
           changed = true;
         } else {
           // Out of excuses -> wipe progress up to yesterday, shift startDate to today, +penalty days

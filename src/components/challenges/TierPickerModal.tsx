@@ -10,7 +10,7 @@ import {
   calculateTargetUnits,
   percentToTier,
 } from '@/lib/challengeEngine';
-import { BatteryCharging, Flame, ShieldAlert, Sparkles, Trash2, X, Zap } from 'lucide-react';
+import { BatteryCharging, Flame, Lock, ShieldAlert, Sparkles, Trash2, X, Zap } from 'lucide-react';
 import { triggerHaptic } from '@/lib/haptics';
 
 interface TierPickerModalProps {
@@ -22,6 +22,8 @@ interface TierPickerModalProps {
   isExcused: boolean;
   existingLog: ChallengeDayLog | null;
   debtDays: number;
+  canJumpToToday?: boolean;
+  onJumpToToday?: () => void;
   onSelect: (tier: ChallengeTier, percent: number) => void;
   onClear: () => void;
   onClose: () => void;
@@ -36,11 +38,17 @@ export default function TierPickerModal({
   isExcused,
   existingLog,
   debtDays,
+  canJumpToToday = false,
+  onJumpToToday,
   onSelect,
   onClear,
   onClose,
 }: TierPickerModalProps) {
-  const [customPercent, setCustomPercent] = useState<number>(existingLog?.percent ?? 75);
+  const maxCustomPercent = debtDays > 0 && isToday ? 200 : 100;
+  const [customPercent, setCustomPercent] = useState<number>(
+    Math.min(maxCustomPercent, existingLog?.percent ?? 75)
+  );
+  const isLockedExcusedMissedDay = isExcused && !existingLog && !isToday;
 
   const unitLabel = challenge.dailyUnit?.trim() || 'units';
   const hasTarget = typeof challenge.dailyTarget === 'number' && challenge.dailyTarget > 0;
@@ -106,8 +114,42 @@ export default function TierPickerModal({
             </div>
 
             <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto no-scrollbar flex-1">
-              {/* Debt Warning 2X Option */}
-              {debtDays > 0 && (
+              {isLockedExcusedMissedDay ? (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/35 space-y-3 text-center">
+                  <div className="w-11 h-11 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300">
+                    <Lock size={20} />
+                  </div>
+                  <div className="space-y-1">
+                    <h5 className="text-sm font-bold text-amber-200">
+                      Shielded Missed Day ({dateLabel})
+                    </h5>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      You skipped this day, so it cannot be marked directly. Do{' '}
+                      <strong className="text-amber-300">
+                        {hasTarget
+                          ? `${calculateTargetUnits(challenge.dailyTarget, 200)} ${unitLabel} (2× / 200%)`
+                          : '2× (200%) compensation'}
+                      </strong>{' '}
+                      on <strong>Today</strong> to recover this day and restore your streak!
+                    </p>
+                  </div>
+                  {canJumpToToday && onJumpToToday && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onJumpToToday();
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-black font-extrabold text-xs shadow-lg hover:brightness-110 transition-all"
+                    >
+                      ⚡ Go to Today &amp; Log 2× Compensation
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+              {/* Debt Warning 2X Option (Only on Today when debt exists) */}
+              {debtDays > 0 && isToday && (
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.98 }}
@@ -121,7 +163,7 @@ export default function TierPickerModal({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-extrabold text-amber-200 uppercase tracking-wide">
-                          ⚡ Clear Shield Debt (2× Effort)
+                          ⚡ Compensate Missed Day (2×)
                         </span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/30 text-amber-100 font-bold">
                           200%
@@ -129,8 +171,8 @@ export default function TierPickerModal({
                       </div>
                       <p className="text-[11px] text-amber-100/80 mt-0.5">
                         {hasTarget
-                          ? `Complete ${calculateTargetUnits(challenge.dailyTarget, 200)} ${unitLabel} today (${debtDays} debt pending)`
-                          : `Do double effort today to clear your ${debtDays}-day shield compensation!`}
+                          ? `Do ${calculateTargetUnits(challenge.dailyTarget, 200)} ${unitLabel} today (${challenge.dailyTarget} missed + ${challenge.dailyTarget} today) to restore streak!`
+                          : `Do 200% today to recover your missed shielded day & restore streak!`}
                       </p>
                     </div>
                   </div>
@@ -239,7 +281,7 @@ export default function TierPickerModal({
                 <input
                   type="range"
                   min={5}
-                  max={200}
+                  max={maxCustomPercent}
                   step={5}
                   value={customPercent}
                   onChange={(e) => setCustomPercent(Number(e.target.value))}
@@ -274,6 +316,8 @@ export default function TierPickerModal({
                 >
                   <Trash2 size={13} /> Clear Day {dayNum} Log
                 </button>
+              )}
+                </>
               )}
             </div>
           </motion.div>

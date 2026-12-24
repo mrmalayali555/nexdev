@@ -7,6 +7,7 @@ import { formatDate, getToday } from '@/lib/utils';
 import {
   TIER_CONFIG,
   computeChallengeMetrics,
+  diffDaysLocal,
   getDayLog,
   parseLocalDateStr,
 } from '@/lib/challengeEngine';
@@ -17,6 +18,7 @@ import {
   Calendar,
   Edit2,
   Flame,
+  Lock,
   Shield,
   ShieldAlert,
   Trash2,
@@ -62,6 +64,8 @@ export default function ChallengeCard({
   }, []);
 
   const todayStr = getToday();
+  const todayDayNum = diffDaysLocal(challenge.startDate || todayStr, todayStr) + 1;
+  const canLogToday = todayDayNum >= 1 && todayDayNum <= challenge.durationDays;
   const metrics = useMemo(
     () => computeChallengeMetrics(challenge, todayStr),
     [challenge, todayStr]
@@ -324,9 +328,23 @@ export default function ChallengeCard({
                       `Shield Activated! Complete 2× (200%) effort today to clear ${metrics.debtDays} pending compensation day(s).`}
                   </p>
                   {metrics.debtDays > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-400/30">
-                      <Zap size={10} /> {metrics.debtDays} × 200% Compensation Owed
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-400/30">
+                        <Zap size={10} /> {metrics.debtDays} × 200% Compensation Owed
+                      </span>
+                      {canLogToday && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setPickerDay(todayDayNum);
+                          }}
+                          className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-400 text-black hover:bg-amber-300 transition-colors"
+                        >
+                          ⚡ Do 2× Today
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -415,6 +433,7 @@ export default function ChallengeCard({
                   const isExcused = excusedSet.has(d.dateStr);
                   const isToday = d.dateStr === todayStr;
                   const isPast = d.dateStr < todayStr;
+                  const isFuture = d.dateStr > todayStr;
                   const tierMeta = log ? TIER_CONFIG[log.tier] : null;
                   const cellFillHeight = log ? Math.min(100, Math.max(12, log.percent)) : 0;
 
@@ -422,8 +441,10 @@ export default function ChallengeCard({
                     <motion.button
                       key={d.dayNum}
                       type="button"
-                      whileTap={{ scale: 0.9 }}
+                      disabled={isFuture}
+                      whileTap={isFuture ? undefined : { scale: 0.9 }}
                       onClick={() => {
+                        if (isFuture) return;
                         triggerHaptic('light');
                         setPickerDay(d.dayNum);
                       }}
@@ -431,12 +452,12 @@ export default function ChallengeCard({
                         log
                           ? 'text-white'
                           : isExcused
-                          ? 'bg-amber-500/15 text-amber-200 border-amber-400/50'
+                          ? 'bg-amber-500/15 text-amber-200 border-amber-400/50 hover:bg-amber-500/25'
                           : isToday
-                          ? 'bg-purple-500/20 text-purple-100 border-2 border-purple-400'
+                          ? 'bg-purple-500/20 text-purple-100 border-2 border-purple-400 hover:bg-purple-500/30'
                           : isPast
                           ? 'bg-white/[0.04] text-gray-300 border-white/10 hover:bg-white/10'
-                          : 'bg-white/[0.02] text-gray-500 border-white/5 hover:bg-white/[0.07] hover:text-gray-300'
+                          : 'bg-white/[0.015] text-slate-600/75 border-white/[0.04] cursor-not-allowed opacity-60'
                       }`}
                       style={
                         log && tierMeta
@@ -444,10 +465,12 @@ export default function ChallengeCard({
                           : undefined
                       }
                       title={`Day ${d.dayNum} (${d.fullDateLabel}): ${
-                        log
+                        isFuture
+                          ? `Locked until ${d.fullDateLabel}`
+                          : log
                           ? `Tier ${log.tier} (${log.percent}%)`
                           : isExcused
-                          ? 'Shielded / Excused'
+                          ? 'Shielded / Missed — Compensate 2× Today'
                           : 'Pending'
                       }`}
                     >
@@ -468,7 +491,13 @@ export default function ChallengeCard({
                       <div className="relative z-10 w-full flex items-center justify-between px-0.5 leading-none">
                         <span
                           className={`text-[7.5px] font-bold uppercase ${
-                            log ? 'text-white/90' : d.showMonth ? 'text-purple-400' : 'text-slate-500'
+                            log
+                              ? 'text-white/90'
+                              : isFuture
+                              ? 'text-slate-600'
+                              : d.showMonth
+                              ? 'text-purple-400'
+                              : 'text-slate-500'
                           }`}
                         >
                           {d.showMonth ? d.monthShort : `D${d.dayNum}`}
@@ -481,6 +510,8 @@ export default function ChallengeCard({
                           <span className="text-[8px]" aria-label="Excused">
                             🛡️
                           </span>
+                        ) : isFuture ? (
+                          <Lock size={8} className="text-slate-600" aria-label="Locked future day" />
                         ) : null}
                       </div>
 
@@ -520,6 +551,8 @@ export default function ChallengeCard({
           isExcused={excusedSet.has(selectedDayInfo.dateStr)}
           existingLog={getDayLog(challenge, selectedDayInfo.dayNum)}
           debtDays={metrics.debtDays}
+          canJumpToToday={canLogToday}
+          onJumpToToday={() => setPickerDay(todayDayNum)}
           onSelect={(tier, percent) => {
             onLogDay(challenge.id, selectedDayInfo.dayNum, tier, percent);
             setLastLoggedPercent(percent);
